@@ -2,6 +2,12 @@
 
 Lotline uses YOLOv8n and OpenCV to estimate which parking bays are free or occupied in fixed-camera video. Draw the bays once in the browser editor, run the tracker on a clip, and get an annotated MP4 and a frame-by-frame occupancy CSV.
 
+## Before and after
+
+![Animated replay of nine parking bays before and after adding empty-bay references. At 4 seconds, the original tracker marks P7 and P9 occupied. The updated tracker correctly marks both bays free.](media/before-after.gif)
+
+The replay uses Lotline's frame-by-frame predictions from the same 14.4-second CCTV clip. Both runs use the same YOLO weights and bay layout. Adding empty-bay references raised free-bay recall from **62.5% to 93.8%** on 16 manually labeled free examples. [Before CSV](evaluation/before-reference-occupancy.csv) · [After CSV](evaluation/sample-occupancy.csv)
+
 ## Quick start
 
 1. Open [index.html](index.html) in a desktop browser to try the five-bay simulation. Select **Open parking video** to calibrate your own footage.
