@@ -2,6 +2,8 @@
 
 Lotline uses YOLOv8n and OpenCV to estimate which parking bays are free or occupied in fixed-camera video. Draw the bays once in the browser editor, run the tracker on a clip, and get an annotated MP4 and a frame-by-frame occupancy CSV.
 
+**[Open the live Streamlit app](https://lotline-tej27.streamlit.app/).** Use the **Live demo** tab to upload an MP4 and watch YOLO detect vehicles. Add a bay layout if you also want parking occupancy counts.
+
 ## Before and after
 
 ![Animated replay of nine parking bays before and after adding empty-bay references. At 4 seconds, the original tracker marks P7 and P9 occupied. The updated tracker correctly marks both bays free.](media/before-after.gif)
