@@ -1,5 +1,6 @@
-"""Estimate parking occupancy in a fixed-camera video."""
+"""Detect vehicles and optionally estimate bay occupancy in a video."""
 import argparse
+from collections import Counter
 import csv
 import json
 import math
@@ -87,11 +88,11 @@ def run(args):
     import numpy as np
     from ultralytics import YOLO
 
-    spaces = load_spaces(args.spaces)
+    spaces = load_spaces(args.spaces) if args.spaces else []
     references = (load_empty_references(args.empty_references, args.reference_video or args.video, spaces)
                   if args.empty_references else {})
     model = YOLO(args.model)
-    labels = {"car", "truck", "bus", "motorcycle"}
+    labels = ("car", "truck", "bus", "motorcycle")
     classes = [i for i, name in model.names.items() if name in labels]
     if not classes:
         raise ValueError("Model must contain vehicle classes.")
@@ -117,10 +118,15 @@ def run(args):
         if not writer.isOpened():
             raise RuntimeError("Could not open the MP4 encoder.")
         states = [SpaceState() for _ in spaces]
-        with (args.output / "occupancy.csv").open("w", newline="") as stream:
+        if args.live_preview:
+            previews = args.output / "preview"
+            previews.mkdir(exist_ok=True)
+        report_name = "occupancy.csv" if spaces else "vehicles.csv"
+        header = (["free", "occupied", "unknown"] + [f"P{i+1}" for i in range(len(spaces))]
+                  if spaces else ["vehicles", *labels])
+        with (args.output / report_name).open("w", newline="") as stream:
             log = csv.writer(stream)
-            log.writerow(["frame", "seconds", "free", "occupied", "unknown"] +
-                         [f"P{i+1}" for i in range(len(spaces))])
+            log.writerow(["frame", "seconds", *header])
             index = 0
             while ok:
                 now = index / fps
@@ -128,7 +134,8 @@ def run(args):
                 if references:
                     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 seen = set()
-                for box in result.boxes.data.cpu().tolist():
+                boxes = result.boxes.data.cpu().tolist()
+                for box in boxes if spaces else ():
                     x1, y1, x2, y2, confidence, class_id = box
                     # A point near the tires approximates the vehicle's ground location.
                     anchor = ((x1+x2)/(2*w), (y1+0.85*(y2-y1))/h)
@@ -161,13 +168,27 @@ def run(args):
                     center = tuple(outline.mean(axis=0).astype(int))
                     cv2.putText(frame, f"P{i+1} {name}", center, cv2.FONT_HERSHEY_SIMPLEX,
                                 0.45, color, 1, cv2.LINE_AA)
-                counts = [values.count(name) for name in ("free", "occupied", "unknown")]
-                log.writerow([index, round(now, 3), *counts, *values])
+                if spaces:
+                    counts = [values.count(name) for name in ("free", "occupied", "unknown")]
+                    log.writerow([index, round(now, 3), *counts, *values])
+                    summary = f"Free {counts[0]}   Occupied {counts[1]}   Unknown {counts[2]}"
+                else:
+                    detected = Counter(model.names[int(box[5])] for box in boxes)
+                    log.writerow([index, round(now, 3), len(boxes), *[detected[label] for label in labels]])
+                    frame = result.plot()
+                    summary = f"Vehicles detected: {len(boxes)}"
                 cv2.rectangle(frame, (0,0), (360,32), (28,28,28), -1)
-                cv2.putText(frame, f"Free {counts[0]}   Occupied {counts[1]}   Unknown {counts[2]}",
+                cv2.putText(frame, summary,
                             (8,22), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (245,245,245), 1, cv2.LINE_AA)
                 writer.write(frame)
                 index += 1
+                if args.live_preview and (index == 1 or index % 4 == 0):
+                    preview = frame
+                    if w > 900:
+                        preview = cv2.resize(frame, (900, round(h*900/w)), interpolation=cv2.INTER_AREA)
+                    pending = previews / "pending.jpg"
+                    if cv2.imwrite(str(pending), preview, [cv2.IMWRITE_JPEG_QUALITY, 80]):
+                        pending.replace(previews / f"{index:06d}.jpg")
                 ok, frame = cap.read()
         print(f"Processed {index} frames. Results saved in {args.output.resolve()}")
     finally:
@@ -179,7 +200,7 @@ def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path)
-    parser.add_argument("spaces", type=Path)
+    parser.add_argument("spaces", type=Path, nargs="?", help="bay layout JSON for occupancy tracking")
     parser.add_argument("--model", default="yolov8n.pt")
     parser.add_argument("--output", type=Path, default=Path("results"))
     parser.add_argument("--arrival", type=float, default=1.0, help="seconds to confirm arrival")
@@ -189,9 +210,12 @@ if __name__ == "__main__":
                         help="draw YOLO boxes and scores for vehicles matched to a space")
     parser.add_argument("--empty-references", type=Path, help="JSON mapping bay IDs to empty-frame times")
     parser.add_argument("--reference-video", type=Path, help="separate fixed-camera video for the empty frames")
+    parser.add_argument("--live-preview", action="store_true", help="write periodic preview frames")
     args = parser.parse_args()
     if args.reference_video and not args.empty_references:
         parser.error("--reference-video requires --empty-references.")
+    if args.empty_references and not args.spaces:
+        parser.error("--empty-references requires a bay layout.")
     if min(args.arrival, args.departure) < 0 or not 0 < args.conf <= 1:
         parser.error("Delays must be nonnegative and confidence must be in (0, 1].")
     run(args)

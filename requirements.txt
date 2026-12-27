@@ -1,3 +1,8 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.10.0+cpu; sys_platform == "linux"
+torchvision==0.25.0+cpu; sys_platform == "linux"
 ultralytics>=8.3,<9
 opencv-python>=4.8,<6
 numpy>=1.24,<3
+streamlit>=1.49,<2
+imageio-ffmpeg>=0.6,<1

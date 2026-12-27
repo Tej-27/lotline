@@ -22,6 +22,14 @@ python -m venv .venv
 
 The first run downloads the pretrained YOLOv8n weights. Pass `--model path/to/yolov8n.pt` to use a local copy. The project uses pretrained vehicle classes and does not require training or a GPU. The video shows bay outlines, counts, and optional confidence scores for detections assigned to bays. The CSV records each frame, timestamp, bay state, and total counts in the `results` directory by default.
 
+## Streamlit interface
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run streamlit_app.py
+```
+
+**Sample replay** lets you scrub through the recorded nine-bay predictions and compare them with the earlier run. In **Live demo**, upload an MP4 and watch the annotated frames update as YOLO processes the clip. After the run, play the full annotated video or download it with the per-frame vehicle counts. To measure occupancy, add a layout from the downloadable bay editor. That run reports the free and occupied bays in the results CSV.
+
 ## How the tracker works
 
 - **Vehicle detection.** YOLO finds cars, trucks, buses, and motorcycles. Lotline checks a point near the bottom of each box against the marked parking polygons.
