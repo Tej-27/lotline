@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lotline · Parking occupancy</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f2ec;color:#20352f;font:16px/1.5 system-ui,sans-serif;margin:0}main{max-width:1000px;margin:auto;padding:30px 20px}header,nav,.stats{display:flex;align-items:center;flex-wrap:wrap;gap:12px}header{justify-content:space-between;border-bottom:1px solid #bbc7bd;padding-bottom:16px}header strong{font-size:23px;letter-spacing:-1px}header span{color:#56685e}h1{font-size:clamp(30px,5vw,50px);letter-spacing:-2px;margin:24px 0 6px}.stats{margin:10px 0 16px}.stats span{padding-right:18px}canvas{display:block;width:100%;height:auto;background:#293734;touch-action:manipulation;border-radius:12px}button,.file{font:inherit;border:1px solid #99aba1;border-radius:7px;background:#fff;color:#20352f;padding:8px 14px;cursor:pointer}.file{background:#235e4a;color:white;position:relative}.file:focus-within{outline:2px solid #20352f}.file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}nav{margin:18px 0 8px}button:disabled{opacity:.45;cursor:default}p{margin:8px 0 16px}video{max-width:320px;margin-top:14px}button[hidden],video[hidden]{display:none}
+</style>
+<main><header><strong>Lotline</strong><span>Parking occupancy tracker</span></header>
+<h1 id="heading">Demo lot</h1><p id="hint">Simulated vehicle positions. Watch P3 change as a car arrives and leaves.</p>
+<div class="stats" id="stats" aria-live="off"></div><canvas id="map" width="960" height="480" aria-label="Parking space map"></canvas>
+<nav><label class="file">Open parking video<input type="file" id="file" accept="video/*"></label>
+<button id="pause">Pause demo</button><button id="undo" hidden>Undo corner</button><button id="save" hidden>Export spaces</button><button id="reset" hidden>Return to demo</button></nav>
+<video id="clip" controls muted playsinline hidden></video><p id="status" role="status"></p></main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id), canvas=el("map"), ctx=canvas.getContext("2d"), clip=el("clip");
+let editing=false, running=true, elapsed=0, previous=0, url="", spaces=[], corners=[];
+function demo(){
+  const t=(elapsed/1000)%16;
+  const carY=t<4?295:t<7?295-(t-4)*53:t<12?136:t<15?136+(t-12)*53:295;
+  const present=carY<205;
+  ctx.fillStyle="#293734";ctx.fillRect(0,0,960,480);
+  ctx.strokeStyle="#778479";ctx.setLineDash([22,20]);ctx.beginPath();ctx.moveTo(0,312);ctx.lineTo(960,312);ctx.stroke();ctx.setLineDash([]);
+  function car(x,y,color){
+    ctx.fillStyle=color;ctx.fillRect(x-31,y-55,62,110);
+    ctx.fillStyle="#293c41";ctx.fillRect(x-24,y-34,48,19);ctx.fillRect(x-24,y+20,48,14);
+    ctx.fillStyle="#ffe4a1";ctx.fillRect(x-26,y-52,10,4);ctx.fillRect(x+16,y-52,10,4);
+  }
+  for(let i=0;i<5;i++){
+    const x=40+180*i, occupied=i===0||i===3||(i===2&&present);
+    ctx.fillStyle=occupied?"#443d34":"#29463e";ctx.fillRect(x,50,156,182);
+    ctx.strokeStyle=occupied?"#e4ac72":"#83cfa7";ctx.lineWidth=3;ctx.strokeRect(x,50,156,182);
+    ctx.font="16px system-ui";ctx.fillStyle="#e9f0e7";ctx.fillText("P"+(i+1)+"  "+(occupied?"Occupied":"Free"),x+8,38);
+    if(i===0||i===3)car(x+78,136,i===0?"#c6cbbf":"#8da6b1");
+  }
+  car(478,carY,"#e7ac68");
+  ctx.font="20px system-ui";ctx.fillStyle="#b7c9be";ctx.fillText("Access lane   →",42,423);
+  el("stats").textContent=(present?2:3)+" free   ·   "+(present?3:2)+" occupied   ·   5 spaces";
+}
+function editor(){
+  if(clip.readyState<2)return;
+  const w=canvas.width,h=canvas.height;
+  ctx.drawImage(clip,0,0,w,h);
+  [...spaces,corners].forEach((poly,i)=>{
+    if(!poly.length)return;
+    ctx.lineWidth=Math.max(2,w/450);ctx.strokeStyle="#a9ff99";ctx.fillStyle="#84f9ac44";
+    ctx.beginPath();poly.forEach(([x,y],j)=>j?ctx.lineTo(x*w,y*h):ctx.moveTo(x*w,y*h));
+    if(poly.length===4){ctx.closePath();ctx.fill()}ctx.stroke();
+    poly.forEach(([x,y])=>{ctx.beginPath();ctx.arc(x*w,y*h,w/220,0,Math.PI*2);ctx.fillStyle="#baff9f";ctx.fill()});
+    ctx.fillStyle="white";ctx.font="bold "+Math.max(14,w/55)+"px system-ui";
+    ctx.fillText("P"+(i+1),poly[0][0]*w+5,poly[0][1]*h+18);
+  });
+  el("stats").textContent=spaces.length+" saved spaces   ·   "+corners.length+"/4 corners in current space";
+  el("undo").disabled=!spaces.length&&!corners.length;
+  el("save").disabled=!spaces.length||!!corners.length;
+}
+function mode(edit){
+  editing=edit;el("heading").textContent=edit?"Mark parking spaces":"Demo lot";
+  el("hint").textContent=edit?"Click the four corners of each space in order around its edge. Use the video controls to choose a clear frame.":"Simulated vehicle positions. Watch P3 change as a car arrives and leaves.";
+  ["undo","save","reset","clip"].forEach(id=>el(id).hidden=!edit);el("pause").hidden=edit;
+  canvas.style.cursor=edit?"crosshair":"default";
+}
+function frame(time){
+  if(!editing){if(running&&previous)elapsed+=time-previous;if(running||!previous)demo()}
+  else if(!clip.paused)editor();
+  previous=time;requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+el("pause").onclick=()=>{running=!running;el("pause").textContent=running?"Pause demo":"Resume demo"};
+el("file").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(f);
+  spaces=[];corners=[];clip.src=url;el("status").textContent="Loading video…";
+};
+clip.onloadeddata=()=>{
+  canvas.width=clip.videoWidth;canvas.height=clip.videoHeight;mode(true);editor();
+  el("status").textContent="";
+};
+clip.onseeked=editor;clip.onpause=()=>{if(editing)editor()};
+clip.onerror=()=>el("status").textContent="This video could not be decoded. Try an H.264 MP4.";
+canvas.onclick=e=>{
+  if(!editing||clip.readyState<2)return;clip.pause();
+  const r=canvas.getBoundingClientRect();
+  corners.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
+  el("status").textContent="";
+  if(corners.length===4){
+    const turns=corners.map((a,i)=>{const b=corners[(i+1)%4],c=corners[(i+2)%4];return (b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0])});
+    if(turns.every(v=>v>0)||turns.every(v=>v<0)){spaces.push(corners);corners=[]}
+    else{corners.pop();el("status").textContent="Corners must form a convex outline. Undo a corner or try the fourth point again."}
+  }
+  editor();
+};
+el("undo").onclick=()=>{if(!corners.length)corners=spaces.pop()||[];corners.pop();el("status").textContent="";editor()};
+el("save").onclick=()=>{
+  const blob=new Blob([JSON.stringify({spaces},null,2)],{type:"application/json"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="spaces.json";a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+el("reset").onclick=()=>{mode(false);clip.pause();clip.removeAttribute("src");clip.load();URL.revokeObjectURL(url);url="";el("file").value="";el("status").textContent="";canvas.width=960;canvas.height=480;demo()};
+</script></html>
